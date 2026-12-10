@@ -11,6 +11,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
 import { z } from "zod";
+import { safeFetch } from "./safe-fetch.ts";
 import { fetchHtml } from "./title.ts";
 import {
   measure,
@@ -185,11 +186,13 @@ export function isRedditShareLink(url: string): boolean {
 
 async function resolveRedirect(url: string): Promise<string | null> {
   try {
-    const res = await fetch(url, {
-      redirect: "manual",
+    // One hop only: we want the Location, not the page. safeFetch still refuses
+    // an internal address for the link itself.
+    const res = await safeFetch(url, {
       headers: { "user-agent": REDDIT_UA },
       signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    }, { followRedirects: false });
+    res.body?.cancel().catch(() => {});
     const location = res.headers.get("location");
     return location ? new URL(location, url).href : null;
   } catch {
@@ -200,6 +203,7 @@ async function resolveRedirect(url: string): Promise<string | null> {
 async function fetchRedditThread(jsonUrl: string): Promise<SavedThread> {
   let res: Response;
   try {
+    // jsonUrl is always https://www.reddit.com/… (built by redditJsonUrl), so plain fetch.
     res = await fetch(jsonUrl, {
       headers: { "user-agent": REDDIT_UA, accept: "application/json" },
       signal: AbortSignal.timeout(TIMEOUT_MS),

@@ -2,6 +2,7 @@
 // its text (so Claude can summarize what's actually on the page).
 // Never throws: on any problem it returns a readable title built from the URL
 // instead, so saving a link never fails because a site was slow or blocked us.
+import { safeFetch } from "./safe-fetch.ts";
 import { domainOf, searchQueryOf, titleFromUrl } from "./url.ts";
 
 const TIMEOUT_MS = 5000;
@@ -51,12 +52,12 @@ export async function fetchPageInfo(url: string): Promise<PageInfo> {
 /**
  * Downloads a web page's HTML (at most `maxBytes` of it), looking like a phone
  * browser. Null if it isn't an HTML page or can't be loaded (timeout, DNS
- * failure, TLS error, …).
+ * failure, TLS error, a private/internal address refused by safeFetch, …).
  */
 export async function fetchHtml(url: string, maxBytes: number, timeoutMs: number): Promise<string | null> {
   try {
-    const res = await fetch(url, {
-      redirect: "follow",
+    // safeFetch refuses internal addresses and checks every redirect hop.
+    const res = await safeFetch(url, {
       signal: AbortSignal.timeout(timeoutMs),
       headers: {
         // Some sites refuse requests that don't look like a browser.
@@ -152,6 +153,7 @@ const YOUTUBE_HOSTS = new Set(["youtube.com", "m.youtube.com", "music.youtube.co
 export async function fetchYouTubeTitle(url: string): Promise<string | null> {
   if (!YOUTUBE_HOSTS.has(domainOf(url))) return null;
   try {
+    // Fixed host (YouTube's own service), so plain fetch is fine here.
     const res = await fetch(
       `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`,
       { signal: AbortSignal.timeout(TIMEOUT_MS) },
