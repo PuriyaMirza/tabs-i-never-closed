@@ -1,6 +1,8 @@
 // Run with: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import dns from "node:dns/promises";
+import { titleFromUrl } from "./url.ts";
 import { extractDescription, extractPageText, extractTitle, fetchPageInfo, fetchTitle, fetchYouTubeTitle, isUsefulTitle } from "./title.ts";
 
 test("extractTitle prefers og:title and decodes entities", () => {
@@ -33,6 +35,8 @@ test("fetchYouTubeTitle uses oEmbed for YouTube only", async (t) => {
 });
 
 test("fetchTitle falls back to the URL when YouTube oEmbed fails", async (t) => {
+  // The page fetch goes through safeFetch's DNS check: answer with a public address, no network.
+  t.mock.method(dns, "lookup", async () => [{ address: "93.184.215.14", family: 4 }]);
   t.mock.method(globalThis, "fetch", async () => new Response("<title>YouTube</title>", {
     status: 200,
     headers: { "content-type": "text/html" },
@@ -77,5 +81,14 @@ test("fetchPageInfo uses the query for searches without fetching", async (t) => 
   const fetchMock = t.mock.method(globalThis, "fetch", async () => new Response("should not be called"));
   const info = await fetchPageInfo("https://www.google.com/search?q=stove+knob+replacement&hl=en-US");
   assert.deepEqual(info, { title: "stove knob replacement", description: null, text: null, searchQuery: "stove knob replacement" });
+  assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test("fetchPageInfo treats a link to an internal address like an unreachable page", async (t) => {
+  const fetchMock = t.mock.method(globalThis, "fetch", async () => new Response("<title>Secret</title>", {
+    headers: { "content-type": "text/html" },
+  }));
+  const info = await fetchPageInfo("http://169.254.169.254/latest/meta-data/");
+  assert.deepEqual(info, { title: titleFromUrl("http://169.254.169.254/latest/meta-data/"), description: null, text: null, searchQuery: null });
   assert.equal(fetchMock.mock.callCount(), 0);
 });
